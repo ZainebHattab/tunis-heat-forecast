@@ -1,0 +1,31 @@
+# Core data / ML
+pandas==2.2.3
+numpy==2.1.3
+scikit-learn==1.5.2
+pyarrow==18.1.0
+joblib==1.4.2
+scipy==1.14.1
+
+# Boosting: keep ONE after decision D5 (Day 2), delete the other
+xgboost==2.1.3
+lightgbm==4.5.0
+
+# Data access
+requests==2.32.3
+
+# Tracking
+mlflow==2.18.0
+
+# Serving / dashboard
+fastapi==0.115.5
+uvicorn==0.32.1
+pydantic==2.10.2
+streamlit==1.40.2
+
+# Plots / notebooks
+matplotlib==3.9.3
+ipykernel==6.29.5
+
+# Quality
+pytest==8.3.3
+ruff==0.8.0
