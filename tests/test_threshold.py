@@ -46,7 +46,7 @@ def test_threshold_report_columns_and_alert_rate():
     assert len(rep) == 3
     assert (rep["train_end"] < rep["test_start"]).all()
     assert rep["alert_days_train"].div(rep["train_rows"]).between(0.04, 0.06).all()
-    assert set(["threshold_c", "alert_days_test", "enough_alert_days"]) <= set(rep.columns)
+    assert {"threshold_c", "alert_days_test", "enough_alert_days"} <= set(rep.columns)
 
 
 def test_boolean_masks_are_accepted():

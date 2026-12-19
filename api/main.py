@@ -8,7 +8,7 @@ Docs:          http://localhost:8000/docs
 from __future__ import annotations
 
 from datetime import date
-from typing import Literal, Optional
+from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
@@ -37,7 +37,7 @@ def get_history_provider():
 class PredictRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     city: Literal["tunis", "tozeur", "sfax"] = Field(examples=["tunis"])
-    as_of_date: Optional[date] = Field(
+    as_of_date: date | None = Field(
         default=None,
         description="Last observed day used. The forecast is for as_of_date + 1. "
         "Default: latest complete day.",
@@ -50,7 +50,7 @@ class PredictResponse(BaseModel):
     as_of_date: date
     target_date: date
     tmax_pred_c: float
-    climatology_c: Optional[float] = Field(description="null while the dummy model is served")
+    climatology_c: float | None = Field(description="null while the dummy model is served")
     heat_alert_prob: float = Field(ge=0, le=1)
     heat_alert: bool
     alert_threshold_c: float
@@ -64,7 +64,7 @@ class HealthResponse(BaseModel):
 
 
 @app.get("/health", response_model=HealthResponse)
-def health(model=Depends(get_model)):
+def health(model: Annotated[object, Depends(get_model)]):
     return {"status": "ok", "model_version": model.version}
 
 
@@ -73,7 +73,11 @@ def health(model=Depends(get_model)):
     response_model=PredictResponse,
     responses={422: {"description": "Invalid city or date"}, 503: {"description": "Data source unreachable"}},
 )
-def predict(req: PredictRequest, model=Depends(get_model), history_provider=Depends(get_history_provider)):
+def predict(
+    req: PredictRequest,
+    model: Annotated[object, Depends(get_model)],
+    history_provider: Annotated[object, Depends(get_history_provider)],
+):
     try:
         city, as_of = serving.validate_request(req.city, req.as_of_date)
         history = history_provider(city, as_of)
