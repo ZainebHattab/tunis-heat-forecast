@@ -18,6 +18,8 @@ Models: Ridge / Logistic Regression (L2), Random Forest, one boosting library (X
 ```
 ├── docs/            # one .md per CRISP-DM phase (01..06)
 ├── src/             # source code (features.py = single source of features)
+├── api/             # FastAPI service (Dockerfile at the root)
+├── pipeline/        # daily job + live store
 ├── tests/           # pytest tests
 ├── notebooks/       # exploration (e.g. 01_pull_data.ipynb)
 ├── reports/         # figures, final report
@@ -38,12 +40,59 @@ pytest
 ```
 
 ## How to run
-> Filled in progressively as the project advances.
-- Pull data: `notebooks/01_pull_data.ipynb` (later: `python -m src.fetch_data`)
-- Train: `python -m src.train_a` / `python -m src.train_b` *(TBD)*
+> Filled in progressively as the project advances. Commands run from the repo root.
+
+### 1. Data (DU-01, DU-03)
+```bash
+python -m src.data.fetch --city tunis --start 2017-01-01     # -> data/tunis_hourly.parquet, data/tunis_daily.parquet
+```
+Or open `notebooks/01_pull_data.ipynb` (same function, plus contract checks).
+`fetch_data(city, start, end)` in `src/data/fetch.py` retries with backoff and returns the daily schema of the Contracts sheet.
+
+### 2. Exploration and data checks (DU-04, DU-05)
+```bash
+python -m src.eda                   # figures in reports/figures/, reports/data_quality.csv, reports/eda_summary.json
+python -m src.source_gap --days 30  # archive vs forecast API, reports/source_gap.csv + verdict for D6
+```
+
+### 3. Target B threshold and baselines (DP-05, MD-03)
+```bash
+python -m src.threshold             # reports/thresholds_by_fold.csv (95th percentile of training Tmax, per fold)
+python -m src.baselines_b           # reports/baselines_b_by_fold.csv + table B averages
+```
+Both use `walk_forward_splits()` from `src/splits.py` (DP-04) when it exists, else a provisional version (with a warning).
+
+### 4. Train
+- `python -m src.train_a` / `python -m src.train_b` *(TBD, MD-04 to MD-08)*
 - MLflow UI: `mlflow ui` then open http://127.0.0.1:5000
-- API: `docker compose up` then open http://localhost:8000/docs *(TBD)*
-- Dashboard: `streamlit run app/dashboard.py` *(TBD)*
+
+### 5. API (DEP-01)
+```bash
+docker build -t tunis-heat-api .
+docker run -p 8000:8000 tunis-heat-api
+# or without Docker: uvicorn api.main:app --reload
+```
+Open http://localhost:8000/docs. Endpoints:
+- `GET /health` -> `{"status": "ok", "model_version": "..."}`
+- `POST /predict` with `{"city": "tunis", "as_of_date": "2026-07-15"}` (`as_of_date` optional, default = yesterday) -> forecast for `as_of_date + 1`.
+- Errors: `422` invalid city or date, `503` Open-Meteo unreachable.
+
+Until DEP-05, the API serves a **dummy persistence model** (tomorrow = today, `climatology_c` is `null`, alert threshold is a placeholder of 35 °C, set with `DUMMY_ALERT_THRESHOLD_C`).
+
+### 6. Daily job (DEP-02)
+```bash
+python -m pipeline.daily_job --city tunis --store store/predictions.sqlite
+```
+`.github/workflows/daily.yml` runs it every day at 00:30 Tunis time (and on demand from the Actions tab). Each run predicts today's Tmax from yesterday, stores Open-Meteo's own forecast for the same day, and fills the observed Tmax of past days. The SQLite store is committed to the `data` branch. Scheduled workflows only run on the default branch of the main repo.
+
+### 7. Dashboard
+- `streamlit run dashboard/app.py` *(TBD, DEP-06)*
+
+### Tests
+```bash
+pytest          # all tests are offline (mocked API, synthetic data)
+```
+`src/data/synthetic.py` generates **synthetic** Tunis-like data for tests only: never report numbers computed on it.
 
 ## Rules of the project
 - **Time-based splits only. Never shuffle.**
