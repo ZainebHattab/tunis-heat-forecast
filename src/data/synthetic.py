@@ -26,7 +26,8 @@ def synthetic_daily(start="2017-01-01", end="2025-12-31", city="tunis", seed=0) 
     for i in range(1, n):
         anom[i] = 0.7 * anom[i - 1] + eps[i]
     summer = np.where((doy > 160) & (doy < 250))[0]
-    for start_i in rng.choice(summer, size=max(1, n // 365) * 2, replace=False):
+    n_waves = min(len(summer), max(1, n // 365) * 2)
+    for start_i in rng.choice(summer, size=n_waves, replace=False) if n_waves else []:
         length = rng.integers(3, 8)
         anom[start_i : start_i + length] += rng.uniform(5, 9)
     trend = 0.04 * (dates.year.to_numpy() - 2017)
