@@ -1,0 +1,66 @@
+# Daily prediction job (DEP-02). Runs at 00:30 Tunis time (23:30 UTC; Tunisia is UTC+1, no DST).
+# The live store (SQLite) persists on the `data` branch (decision D10).
+# Scheduled workflows only run from the default branch of the main repo (not from forks).
+name: daily-job
+
+on:
+  schedule:
+    - cron: "30 23 * * *"
+  workflow_dispatch:
+    inputs:
+      run_date:
+        description: "Run date YYYY-MM-DD (empty = today in Tunis)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: daily-job
+  cancel-in-progress: false
+
+jobs:
+  predict:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-api.txt
+
+      - name: Install dependencies
+        run: pip install -r requirements-api.txt
+
+      - name: Get the live store from the data branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git ls-remote --exit-code --heads origin data > /dev/null; then
+            git fetch --depth=1 origin data
+            git worktree add -B data store origin/data
+          else
+            echo "No data branch yet: creating it"
+            git worktree add --orphan -b data store
+          fi
+
+      - name: Run the daily job
+        run: |
+          ARGS="--city tunis --store store/predictions.sqlite"
+          if [ -n "${{ github.event.inputs.run_date }}" ]; then ARGS="$ARGS --run-date ${{ github.event.inputs.run_date }}"; fi
+          python -m pipeline.daily_job $ARGS
+
+      - name: Save the live store to the data branch
+        working-directory: store
+        run: |
+          git add predictions.sqlite
+          if git diff --cached --quiet; then
+            echo "Store unchanged"
+          else
+            git commit -m "data: daily run $(TZ=Africa/Tunis date +%F)"
+            git push origin data
+          fi
