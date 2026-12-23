@@ -1,6 +1,9 @@
 # 06 Deployment
 
 ## Architecture (FastAPI, Docker, GitHub Actions, Streamlit)
+
+Diagram and description: `docs/report/RP-04_chaima_draft.md`, section 6.1.
+
 ## Daily job
 
 `pipeline/daily_job.py`, scheduled by `.github/workflows/daily.yml` at 23:30 UTC (00:30 in Tunis).

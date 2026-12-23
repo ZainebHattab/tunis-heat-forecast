@@ -20,6 +20,7 @@ Models: Ridge / Logistic Regression (L2), Random Forest, one boosting library (X
 ├── src/             # source code (features.py = single source of features)
 ├── api/             # FastAPI service (Dockerfile at the root)
 ├── pipeline/        # daily job + live store
+├── render.yaml      # hosting on Render (free plan)
 ├── tests/           # pytest tests
 ├── notebooks/       # exploration (e.g. 01_pull_data.ipynb)
 ├── reports/         # figures, final report
@@ -63,7 +64,17 @@ python -m src.baselines_b           # reports/baselines_b_by_fold.csv + table B 
 Both use `walk_forward_splits()` from `src/splits.py` (DP-04) when it exists, else a provisional version (with a warning).
 
 ### 4. Train
-- `python -m src.train_a` / `python -m src.train_b` *(TBD, MD-04 to MD-08)*
+- Target A: `python -m src.train_a` *(TBD, Zaineb, MD-04 to MD-06)*
+- Target B (MD-07 to MD-11, EV-02, EV-04):
+  ```bash
+  python -m src.train_b          # or notebooks/04_target_B.ipynb
+  ```
+  Trains logistic regression, random forest and LightGBM in walk-forward folds, picks the model and
+  the alert cut-off on validation blocks, evaluates on the test folds next to the baselines, and saves
+  `models/model_B.pkl` + `models/model_B_meta.json`. Outputs: `reports/table_B.csv`,
+  `reports/metrics_B_by_fold.csv`, `reports/model_selection_B.csv`, figures `*_B.png`.
+  Until `src/features.py` (DP-02) and `src/splits.py` (DP-04) exist it uses
+  `src/features_provisional.py` and provisional folds, and marks the results **provisional**.
 - MLflow UI: `mlflow ui` then open http://127.0.0.1:5000
 
 ### 5. API (DEP-01)
@@ -77,7 +88,12 @@ Open http://localhost:8000/docs. Endpoints:
 - `POST /predict` with `{"city": "tunis", "as_of_date": "2026-07-15"}` (`as_of_date` optional, default = yesterday) -> forecast for `as_of_date + 1`.
 - Errors: `422` invalid city or date, `503` Open-Meteo unreachable.
 
-Until DEP-05, the API serves a **dummy persistence model** (tomorrow = today, `climatology_c` is `null`, alert threshold is a placeholder of 35 °C, set with `DUMMY_ALERT_THRESHOLD_C`).
+Model loading (`src/serving.py`): when `models/model_B.pkl` and its metadata exist, the heat alert comes from model B (threshold and cut-off from its metadata). Target A stays a **dummy persistence model** (tomorrow = today, `climatology_c` is `null`) until model A is saved. With no model files at all, the alert part is dummy too (placeholder threshold 35 °C, `DUMMY_ALERT_THRESHOLD_C`). `GET /health` shows which versions are served.
+
+#### Public URL (DEP-08)
+Hosted on Render's free plan with `render.yaml` (steps in `docs/06_deployment.md`). URL: *(to add)*.
+Check it: `python -m api.check_live https://<service>.onrender.com`.
+Free-plan limit: the service sleeps after 15 minutes without traffic and the first request takes about a minute.
 
 ### 6. Daily job (DEP-02)
 ```bash
