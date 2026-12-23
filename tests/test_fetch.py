@@ -77,7 +77,17 @@ def test_missing_hours_are_counted_and_empty_days_dropped():
     payload = synthetic_payload("2024-07-01", days=3, missing_last_hours=27)
     daily = aggregate_daily(fetch._parse_hourly(payload), "tunis", "archive")
     assert len(daily) == 2
-    assert daily["n_hours"].tolist() == [24, 21]
+    assert daily["n_hours"].tolist() == [24, 24]  # rows are counted, even with missing values
+    rep = fetch.missing_hours_report(fetch._parse_hourly(payload))
+    assert rep.set_index("date")["temperature_2m"].tolist() == [3, 24]
+
+
+def test_n_hours_counts_rows_and_flags_short_days():
+    payload = synthetic_payload("2024-07-01", days=2)
+    for var in ["time", *fetch.HOURLY_VARS]:
+        payload["hourly"][var] = payload["hourly"][var][:-2]  # day 2 has only 22 rows
+    daily = aggregate_daily(fetch._parse_hourly(payload), "tunis", "archive")
+    assert daily["n_hours"].tolist() == [24, 22]
 
 
 def test_retries_then_succeeds():

@@ -43,13 +43,20 @@ where `Tmax(d+1)` is the same quantity as in Target A (maximum of hourly `temper
 over the local calendar day d+1, `Africa/Tunis`). The comparison is `>=`, matching
 `observed_alert` in the live-store contract.
 
-**Threshold (decision D3, proposed default (a)).** `T_alert` is the **95th percentile of daily
-Tmax in the training rows of the current fold**, for the city. It is recomputed inside every
+**Threshold (decision D3, proposed default (a)).** `T_alert` is the **per-city 95th percentile of
+daily Tmax (local day, Africa/Tunis) in the training rows of the current fold**. It is recomputed inside every
 walk-forward fold by `compute_threshold(train_df)` in `src/threshold.py` and never uses
 validation or test rows. The resulting value in °C is written to `reports/thresholds_by_fold.csv`
 and stored in `model_B_meta.json` (`alert_threshold_c`).
 
-- About 5% of days are alerts by construction, and they come in clusters (heat waves), so a
+- **Shared with Target A:** the same per-fold threshold defines the "alert days" on which
+  Target A reports its **MAE on alert days** (Zaineb, EV-01). Both targets must call the same
+  `compute_threshold()` so the two reports talk about the same days.
+- **Class imbalance:** about 5% of days are alerts by construction (roughly 18 per year,
+  almost all between June and September), so accuracy is meaningless (always predicting "no
+  alert" scores about 95%). We use class weights (`class_weight` / `scale_pos_weight`) and never
+  resample the test folds.
+- Alert days come in clusters (heat waves), so a
   single test year holds only a handful of independent events.
 - **Minimum events rule:** each test fold must contain at least **15 alert days**. If a fold has
   fewer, we switch to option (c) (90th percentile) or pool the test folds, and record it in the

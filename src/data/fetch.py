@@ -36,7 +36,7 @@ FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
 
 # Contracts sheet, section 1 (coordinates to confirm before use).
 CITIES: dict[str, dict] = {
-    "tunis": {"name": "Tunis", "latitude": 36.81, "longitude": 10.18},
+    "tunis": {"name": "Tunis", "latitude": 36.8065, "longitude": 10.1815},
     "tozeur": {"name": "Tozeur", "latitude": 33.92, "longitude": 8.13},
     "sfax": {"name": "Sfax", "latitude": 34.74, "longitude": 10.76},
 }
@@ -148,9 +148,10 @@ def _parse_hourly(payload: dict) -> pd.DataFrame:
 def aggregate_daily(hourly: pd.DataFrame, city: str, source: str) -> pd.DataFrame:
     """Aggregate hourly rows to one row per local calendar day (Contracts sheet, section 2).
 
-    ``n_hours`` counts the hours with a valid ``temperature_2m``: 24 is a complete day, fewer
-    means missing hours. Days with no valid hour at all (the tail of the archive, which is not
-    published yet) are dropped.
+    ``n_hours`` is the number of hourly rows of the day (24 expected; any other value must be
+    flagged). Days where ``temperature_2m`` is missing for every hour (the tail of the archive,
+    not published yet) are dropped. Hours with missing values inside a day are reported by
+    :func:`missing_hours_report`.
     """
     df = hourly.copy()
     df["date"] = df["time"].dt.date
@@ -165,10 +166,11 @@ def aggregate_daily(hourly: pd.DataFrame, city: str, source: str) -> pd.DataFram
             "pressure_mean": g["surface_pressure"].mean(),
             "cloud_mean": g["cloud_cover"].mean(),
             "precip_sum": g["precipitation"].sum(min_count=1),
-            "n_hours": g["temperature_2m"].count().astype(int),
+            "n_hours": g["time"].count().astype(int),
+            "_valid_temp_hours": g["temperature_2m"].count().astype(int),
         }
     ).reset_index()
-    daily = daily[daily["n_hours"] > 0].copy()
+    daily = daily[daily["_valid_temp_hours"] > 0].copy()
     daily["date"] = pd.to_datetime(daily["date"])
     daily["city"] = city
     daily["source"] = source
@@ -178,6 +180,15 @@ def aggregate_daily(hourly: pd.DataFrame, city: str, source: str) -> pd.DataFram
 # --------------------------------------------------------------------------------------
 # Public API
 # --------------------------------------------------------------------------------------
+def missing_hours_report(hourly: pd.DataFrame) -> pd.DataFrame:
+    """Per day and variable, the number of hourly rows with a missing value (only non-zero rows)."""
+    df = hourly.copy()
+    df["date"] = df["time"].dt.date
+    miss = df.groupby("date")[HOURLY_VARS].apply(lambda g: g.isna().sum())
+    miss = miss[miss.sum(axis=1) > 0]
+    return miss.reset_index()
+
+
 def _year_chunks(start: date, end: date):
     """Split [start, end] into calendar-year chunks (keeps each request small)."""
     cur = start
