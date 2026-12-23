@@ -1,0 +1,14 @@
+# Render Blueprint for the API (DEP-08, decision D7: Render free web service).
+# Render dashboard -> New -> Blueprint -> pick this repo. Free plan: no card needed.
+services:
+  - type: web
+    name: tunis-heat-api
+    runtime: docker
+    plan: free
+    region: frankfurt          # closest Render region to Tunis
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    autoDeploy: true           # redeploys on every push to the connected branch
+    envVars:
+      - key: DUMMY_ALERT_THRESHOLD_C
+        value: "35.0"          # only used while the dummy model is served
