@@ -66,13 +66,60 @@ class DummyPersistenceModel:
         }
 
 
-def load_models(models_dir: Path = MODELS_DIR):
-    """Return the model bundle to serve. Real models are wired in DEP-05."""
-    meta_a, meta_b = models_dir / "model_A_meta.json", models_dir / "model_B_meta.json"
-    if meta_a.exists() and meta_b.exists():
-        # DEP-05: load model_A.pkl / model_B.pkl + metadata here.
-        json.loads(meta_a.read_text())
-    return DummyPersistenceModel()
+class ModelBundle:
+    """Target A from ``model_a`` (dummy until MD-10/DEP-05), Target B from a trained model_B.
+
+    Model B is loaded from ``models/model_B.pkl`` + ``model_B_meta.json`` (MD-11). Its features
+    are built with the same builder as in training (``src.features`` once DP-02 is merged), so
+    the API never copies feature code.
+    """
+
+    is_dummy = False
+
+    def __init__(self, model_a, model_b, meta_b: dict, build_features):
+        self.model_a = model_a
+        self.model_b = model_b
+        self.meta_b = meta_b
+        self.build_features = build_features
+        self.alert_threshold_c = float(meta_b["alert_threshold_c"])
+        self.decision_cutoff = float(meta_b["decision_cutoff"])
+        a_version = model_a.version.split("|")[0]
+        self.version = f"{a_version}|{meta_b.get('model_version', 'B:' + meta_b.get('model_name', '?'))}"
+
+    def predict(self, history: pd.DataFrame, as_of: date) -> dict:
+        out = self.model_a.predict(history, as_of)  # Target A part
+        df = history.sort_values("date").reset_index(drop=True)
+        X = self.build_features(df)
+        row = X.loc[(df["date"] == pd.Timestamp(as_of)).to_numpy(), self.meta_b["feature_columns"]]
+        if row.empty or row.isna().any(axis=None):
+            raise DataUnavailable(f"Not enough complete history before {as_of} to build the features")
+        prob = float(self.model_b.predict_proba(row)[:, 1][0])
+        out.update({
+            "heat_alert_prob": round(prob, 4),
+            "heat_alert": prob >= self.decision_cutoff,
+            "alert_threshold_c": self.alert_threshold_c,
+        })
+        return out
+
+
+def load_models(models_dir: Path | None = None):
+    """Model bundle to serve: real model B when its files exist, dummy otherwise.
+
+    Target A stays the dummy persistence model until model_A is saved (MD-10) and wired in
+    DEP-05 by loading ``model_A.pkl`` + ``model_A_meta.json`` here in the same way.
+    """
+    models_dir = Path(models_dir or MODELS_DIR)
+    dummy = DummyPersistenceModel()
+    pkl, meta_path = models_dir / "model_B.pkl", models_dir / "model_B_meta.json"
+    if not (pkl.exists() and meta_path.exists()):
+        return dummy
+    import joblib
+
+    from src.feature_source import get_feature_builder
+
+    meta_b = json.loads(meta_path.read_text())
+    build, _, _ = get_feature_builder()
+    return ModelBundle(dummy, joblib.load(pkl), meta_b, build)
 
 
 # --------------------------------------------------------------------------------------

@@ -60,6 +60,7 @@ from sklearn.pipeline import make_pipeline  # noqa: E402
 from sklearn.preprocessing import StandardScaler  # noqa: E402
 
 from src.baselines_b import evaluate_baselines  # noqa: E402
+from src.feature_source import get_feature_builder  # noqa: E402, F401  (re-exported)
 from src.threshold import _as_positions, compute_threshold, get_splits, make_target_b  # noqa: E402
 
 log = logging.getLogger("train_b")
@@ -71,27 +72,6 @@ SEED = 42
 INK, MUTED = "#1f2933", "#7b8794"
 COLORS = {"logreg": "#2563eb", "random_forest": "#059669", "lightgbm": "#c2410c",
           "persistence": "#7b8794", "climatology": "#a78bfa"}
-
-
-# --------------------------------------------------------------------------------------
-# Features: Zaineb's features.py when merged, else the provisional copy
-# --------------------------------------------------------------------------------------
-def get_feature_builder():
-    """Return (make_features, FEATURE_COLUMNS, source_name)."""
-    try:
-        from src.features import FEATURE_COLUMNS, make_features  # DP-02
-
-        def build(df):
-            out = make_features(df)
-            X = out[0] if isinstance(out, tuple) else out
-            return X[FEATURE_COLUMNS]
-
-        return build, list(FEATURE_COLUMNS), "src.features"
-    except ImportError:
-        from src.features_provisional import FEATURE_COLUMNS, make_features
-
-        warnings.warn("src/features.py (DP-02) not merged yet: using features_provisional", stacklevel=2)
-        return make_features, list(FEATURE_COLUMNS), "src.features_provisional"
 
 
 # --------------------------------------------------------------------------------------
