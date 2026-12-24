@@ -95,7 +95,8 @@ def _get_json(
 ) -> dict:
     """GET ``url`` and return the JSON body, retrying with exponential backoff.
 
-    Retries on connection errors, timeouts and HTTP 429/5xx. A 4xx other than 429 is a bug
+    Retries on connection errors, timeouts, an unreadable (non-JSON) body and HTTP 429/5xx.
+    A 4xx other than 429 is a bug
     in our request (bad parameter), so it fails at once.
     """
     http = session or requests.Session()
@@ -108,7 +109,8 @@ def _get_json(
             if resp.status_code >= 400:
                 raise FetchError(f"Open-Meteo returned HTTP {resp.status_code}: {resp.text[:300]}")
             return resp.json()
-        except (requests.ConnectionError, requests.Timeout, requests.HTTPError) as exc:
+        except (requests.ConnectionError, requests.Timeout, requests.HTTPError, ValueError) as exc:
+            # ValueError covers a body that is not valid JSON (e.g. a truncated response).
             last_error = exc
             if attempt == retries:
                 break
@@ -143,6 +145,31 @@ def _parse_hourly(payload: dict) -> pd.DataFrame:
     # With timezone=Africa/Tunis the API returns naive local timestamps.
     hourly["time"] = pd.to_datetime(hourly["time"])
     return hourly[["time", *HOURLY_VARS]]
+
+
+def drop_incomplete_tail(daily: pd.DataFrame, hourly: pd.DataFrame, expected_hours: int = 24) -> pd.DataFrame:
+    """Drop the trailing days with fewer than ``expected_hours`` valid ``temperature_2m`` hours.
+
+    The archive is published with a delay: its last day(s) come back as 24 hourly rows whose
+    values are still null, so ``n_hours`` (a row count) is 24 even though the day is partly
+    empty. A partial day gives a biased ``tmax`` (the hottest hours may be missing), so valid
+    temperature hours are counted from the hourly table. Only the *tail* is removed: an
+    incomplete day in the middle is kept (see ``missing_hours_report``), because removing it
+    would leave a gap in the calendar and shift every lag feature.
+    """
+    valid = hourly.groupby(hourly["time"].dt.normalize())["temperature_2m"].count()
+    complete = daily["date"].map(valid).fillna(0) >= expected_hours
+    if not complete.any():
+        return daily.iloc[0:0].copy()
+    last_complete = complete[complete].index[-1]
+    dropped = daily.loc[daily.index > last_complete]
+    if len(dropped):
+        log.warning(
+            "Dropping %d incomplete trailing day(s): %s",
+            len(dropped),
+            ", ".join(f"{d.date()} ({int(valid.get(d, 0))} valid hours)" for d in dropped["date"]),
+        )
+    return daily.loc[daily.index <= last_complete].reset_index(drop=True)
 
 
 def aggregate_daily(hourly: pd.DataFrame, city: str, source: str) -> pd.DataFrame:
@@ -215,6 +242,7 @@ def fetch_hourly(
     start,
     end,
     session: requests.Session | None = None,
+    model: str | None = None,
     **retry_kwargs,
 ) -> pd.DataFrame:
     """Hourly archive (reanalysis) data for ``city`` between two dates, inclusive."""
@@ -233,6 +261,8 @@ def fetch_hourly(
             "timezone": TIMEZONE,
             "wind_speed_unit": "kmh",
         }
+        if model:  # e.g. "ecmwf_ifs"; None keeps the API default (best_match)
+            params["models"] = model
         log.info("Archive %s %s -> %s", city, s, e)
         frames.append(_parse_hourly(_get_json(ARCHIVE_URL, params, session, **retry_kwargs)))
     hourly = pd.concat(frames, ignore_index=True)
@@ -245,6 +275,7 @@ def fetch_data(
     end=None,
     save_dir: str | Path | None = "data",
     session: requests.Session | None = None,
+    model: str | None = None,
     **retry_kwargs,
 ) -> pd.DataFrame:
     """Fetch archive data for ``city`` and return the daily table in the agreed schema.
@@ -253,14 +284,18 @@ def fetch_data(
     ----------
     city : city key from the Contracts sheet (``tunis``, ``tozeur``, ``sfax``).
     start, end : first and last local day (ISO string or date). ``end`` defaults to today;
-        days the archive has not published yet are simply absent from the result.
+        days the archive has not published yet are simply absent from the result, and a
+        partly published last day (fewer than 24 valid temperature hours) is dropped (see ``drop_incomplete_tail``).
     save_dir : folder for the Parquet files (``<city>_hourly.parquet`` and
         ``<city>_daily.parquet``). ``None`` disables saving.
     session : optional ``requests.Session`` (used by the tests to mock the API).
+    model : optional Open-Meteo ``models`` value (e.g. ``"ecmwf_ifs"``). ``None`` keeps the
+        API default. Check the real response and document which model was used.
     """
     end = end or today_local()
-    hourly = fetch_hourly(city, start, end, session=session, **retry_kwargs)
+    hourly = fetch_hourly(city, start, end, session=session, model=model, **retry_kwargs)
     daily = aggregate_daily(hourly, city=city.lower(), source="archive")
+    daily = drop_incomplete_tail(daily, hourly)
     if save_dir is not None:
         out = Path(save_dir)
         out.mkdir(parents=True, exist_ok=True)
