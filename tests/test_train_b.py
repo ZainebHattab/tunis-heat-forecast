@@ -1,4 +1,4 @@
-"""Tests for Target B modelling (MD-07 to MD-11) and the provisional features. Synthetic data."""
+"""Tests for Target B modelling (MD-07 to MD-11) and the features it uses. Synthetic data."""
 
 import json
 
@@ -7,12 +7,12 @@ import pandas as pd
 import pytest
 
 from src.data.synthetic import synthetic_daily
-from src.features_provisional import FEATURE_COLUMNS, make_features
+from src.features import FEATURE_COLUMNS, make_features
 from src.threshold import provisional_splits
 from src.train_b import Candidate, check_saved_model, choose_cutoff, metrics_at, run_experiment
 
 
-def test_provisional_features_use_no_future_rows():
+def test_features_use_no_future_rows():
     df = synthetic_daily("2024-01-01", "2024-03-31")
     X = make_features(df)
     assert list(X.columns) == FEATURE_COLUMNS
@@ -28,7 +28,7 @@ def test_provisional_features_use_no_future_rows():
     assert X[["doy_sin", "doy_cos"]].abs().max().max() <= 1
 
 
-def test_provisional_features_gap_gives_nan():
+def test_features_gap_gives_nan():
     df = synthetic_daily("2024-01-01", "2024-01-20").drop(index=10).reset_index(drop=True)
     X = make_features(df)
     assert np.isnan(X.loc[10, "tmax_lag2"])  # 2024-01-12's previous day is missing
@@ -50,7 +50,7 @@ def test_run_experiment_end_to_end(tmp_path):
                        {"min_samples_leaf": 10, "class_weight": "balanced_subsample"})]
     s = run_experiment(df, splits=list(provisional_splits(df, n_test_years=2)), candidates=cands,
                        out_dir=tmp_path / "reports", models_dir=tmp_path / "models", use_mlflow=False)
-    assert s["provisional"] is True
+    assert s["provisional"] is False
     assert set(s["best_per_family"]) == {"logreg", "random_forest"}
     per_fold = pd.read_csv(tmp_path / "reports" / "metrics_B_by_fold.csv")
     assert set(per_fold["model"]) == {"logreg", "random_forest", "persistence", "climatology"}

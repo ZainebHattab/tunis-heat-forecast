@@ -73,8 +73,7 @@ Both use `walk_forward_splits()` from `src/splits.py` (DP-04) when it exists, el
   the alert cut-off on validation blocks, evaluates on the test folds next to the baselines, and saves
   `models/model_B.pkl` + `models/model_B_meta.json`. Outputs: `reports/table_B.csv`,
   `reports/metrics_B_by_fold.csv`, `reports/model_selection_B.csv`, figures `*_B.png`.
-  Until `src/features.py` (DP-02) and `src/splits.py` (DP-04) exist it uses
-  `src/features_provisional.py` and provisional folds, and marks the results **provisional**.
+  Features come from `src/features.py` and folds from `src/splits.py`.
 - MLflow UI: `mlflow ui` then open http://127.0.0.1:5000
 
 ### 5. API (DEP-01)
