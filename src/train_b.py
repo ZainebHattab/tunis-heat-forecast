@@ -18,10 +18,7 @@ What it does, all inside walk-forward folds (rule: never shuffle, never touch te
 5. Permutation importance of the best model on the last fold (EV-04).
 6. The best model is refitted on all labelled rows and saved with its metadata (MD-11).
 
-PROVISIONAL until Zaineb's work is merged: features come from src/features_provisional.py
-(until src/features.py, DP-02) and folds from provisional_splits() (until src/splits.py,
-DP-04). Both switch automatically. MD-04 (Zaineb's training template) may change the layout;
-the logic here is what matters. Numbers produced before the switch must not go in the report.
+Features come from src/features.py (DP-02) and folds from src/splits.py (DP-04).
 """
 
 from __future__ import annotations
