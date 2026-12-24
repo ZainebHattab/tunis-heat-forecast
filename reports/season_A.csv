@@ -1,0 +1,9 @@
+model,season,mae,rmse,mae_alert,bias,days,alert_days
+climatology,DJF,2.278,2.866,,-0.037,271,0
+climatology,JJA,3.005,4.002,6.878,-0.749,276,55
+climatology,MAM,2.963,3.845,,-1.003,276,0
+climatology,SON,2.981,3.759,7.837,-1.413,273,10
+persistence,DJF,1.63,2.209,,0.066,271,0
+persistence,JJA,2.479,3.526,3.769,-0.041,276,55
+persistence,MAM,2.485,3.181,,-0.136,276,0
+persistence,SON,2.032,2.772,2.51,0.138,273,10
