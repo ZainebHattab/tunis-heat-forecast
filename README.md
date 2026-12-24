@@ -117,7 +117,7 @@ pytest          # all tests are offline (mocked API, synthetic data)
 - Each of us writes tests for the other's code.
 
 ## Git workflow
-- `main` is protected: no direct pushes; every change goes through a PR with **the other person's approval**.
+- Every change goes through a PR (no direct pushes to `main`, by agreement). The other person reviews and merges; if they are unavailable for 24 hours, the author may self-merge once tests pass and note it in the PR and the Sync log.
 - Branches: `feature/data`, `feature/target-a`, `feature/target-b`, `feature/api`, `feature/pipeline`.
 - **One PR per task.** PR title starts with the task ID: `DP-02: features.py`.
 - The reviewer merges (squash merge). Delete the branch after merge.
