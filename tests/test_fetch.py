@@ -140,3 +140,38 @@ def test_fetch_forecast_marks_source():
     assert (df["source"] == "forecast").all()
     url, params = session.calls[0]
     assert url == fetch.FORECAST_URL and params["past_days"] == 1
+
+
+def test_incomplete_trailing_day_is_dropped_but_interior_gap_is_kept(tmp_path):
+    # day 1 complete, day 2 has 3 hours missing (interior), day 3 complete, day 4 only 10 hours
+    payload = synthetic_payload("2024-07-01", days=4, missing_last_hours=14)
+    payload["hourly"]["temperature_2m"][24 + 5 : 24 + 8] = [None, None, None]
+    df = fetch_data("tunis", "2024-07-01", "2024-07-04", save_dir=None, session=FakeSession([FakeResponse(payload)]))
+    assert df["date"].dt.strftime("%Y-%m-%d").tolist() == ["2024-07-01", "2024-07-02", "2024-07-03"]
+    assert df["n_hours"].tolist() == [24, 24, 24]  # n_hours counts rows; the day-2 gap shows in missing_hours_report
+
+
+def test_drop_incomplete_tail_all_incomplete_returns_empty():
+    payload = synthetic_payload("2024-07-01", days=1, missing_last_hours=5)
+    daily = aggregate_daily(fetch._parse_hourly(payload), "tunis", "archive")
+    assert fetch.drop_incomplete_tail(daily, fetch._parse_hourly(payload)).empty
+
+
+def test_invalid_json_is_retried_then_fails():
+    class BadJson(FakeResponse):
+        def json(self):
+            raise ValueError("not json")
+
+    session = FakeSession([BadJson(status=200)] * 3)
+    with pytest.raises(FetchError):
+        fetch_data("tunis", "2024-07-01", "2024-07-01", save_dir=None, session=session, retries=3)
+    assert len(session.calls) == 3
+
+
+def test_model_parameter_is_optional():
+    s1 = FakeSession([FakeResponse(synthetic_payload("2024-07-01", days=1))])
+    fetch_data("tunis", "2024-07-01", "2024-07-01", save_dir=None, session=s1)
+    assert "models" not in s1.calls[0][1]
+    s2 = FakeSession([FakeResponse(synthetic_payload("2024-07-01", days=1))])
+    fetch_data("tunis", "2024-07-01", "2024-07-01", save_dir=None, session=s2, model="ecmwf_ifs")
+    assert s2.calls[0][1]["models"] == "ecmwf_ifs"
