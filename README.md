@@ -64,7 +64,7 @@ python -m src.baselines_b           # reports/baselines_b_by_fold.csv + table B 
 Both use `walk_forward_splits()` from `src/splits.py` (DP-04) when it exists, else a provisional version (with a warning).
 
 ### 4. Train
-- Target A: `python -m src.train_a` (baselines; models to come). Outputs: `reports/table_A.csv`,
+- Target A: `python -m src.train_a` (baselines and Ridge). Outputs: `reports/table_A.csv`,
   `reports/metrics_A_by_fold.csv`, `reports/season_A.csv`.
 - Target B (MD-07 to MD-11, EV-02, EV-04):
   ```bash

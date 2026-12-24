@@ -1,3 +1,4 @@
 model,mae,rmse,mae_alert,bias
+ridge,1.917,2.556,4.105,-0.129
 persistence,2.159,2.965,3.582,0.006
 climatology,2.809,3.61,6.942,-0.802

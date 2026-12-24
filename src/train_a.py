@@ -15,14 +15,43 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from sklearn.linear_model import Ridge
+from sklearn.model_selection import GridSearchCV
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
 
 from src.climatology import fit_climatology
 from src.features import make_features
 from src.splits import walk_forward_splits
 from src.threshold import compute_threshold
 
-# name -> factory returning an unfitted scikit-learn regressor (filled in MD-05 and MD-06)
-MODELS: dict[str, Callable] = {}
+RIDGE_ALPHAS = [0.001, 0.01, 0.1, 1.0, 10.0, 30.0, 100.0, 300.0]
+VALIDATION_DAYS = 365
+
+
+class LastYearSplit:
+    """One split in time order: the last ``VALIDATION_DAYS`` rows are the validation block."""
+
+    def split(self, X, y=None, groups=None):
+        rows = np.arange(len(X))
+        yield rows[:-VALIDATION_DAYS], rows[-VALIDATION_DAYS:]
+
+    def get_n_splits(self, X=None, y=None, groups=None) -> int:
+        return 1
+
+
+def ridge() -> GridSearchCV:
+    """Ridge with alpha chosen on the last year of the training rows, then refit on all."""
+    return GridSearchCV(
+        make_pipeline(StandardScaler(), Ridge()),
+        {"ridge__alpha": RIDGE_ALPHAS},
+        cv=LastYearSplit(),
+        scoring="neg_mean_absolute_error",
+    )
+
+
+# name -> factory returning an unfitted scikit-learn regressor
+MODELS: dict[str, Callable] = {"ridge": ridge}
 
 SEASONS = {12: "DJF", 1: "DJF", 2: "DJF", 3: "MAM", 4: "MAM", 5: "MAM",
            6: "JJA", 7: "JJA", 8: "JJA", 9: "SON", 10: "SON", 11: "SON"}
@@ -57,9 +86,11 @@ def predict_fold(df: pd.DataFrame, train_pos, test_pos, models: dict) -> pd.Data
         "climatology": normal_next[eval_pos],
     }
     anomaly = y_train[fit_ok] - normal_next[fit_pos]
+    params = {}
     for name, factory in models.items():
         model = factory().fit(X.iloc[fit_pos], anomaly)
         preds[name] = normal_next[eval_pos] + model.predict(X.iloc[eval_pos])
+        params[name] = str(getattr(model, "best_params_", ""))
 
     y_true = y_test[test_ok]
     return pd.concat(
@@ -71,6 +102,7 @@ def predict_fold(df: pd.DataFrame, train_pos, test_pos, models: dict) -> pd.Data
                     "y_true": y_true,
                     "y_pred": pred,
                     "alert": y_true >= threshold,
+                    "params": params.get(name, ""),
                 }
             )
             for name, pred in preds.items()
@@ -105,7 +137,10 @@ def evaluate(daily_df: pd.DataFrame, models: dict | None = None, splits=None):
         ignore_index=True,
     )
     by_fold = pd.DataFrame(
-        [{"model": m, "fold": k, **metrics(g)} for (m, k), g in preds.groupby(["model", "fold"])]
+        [
+            {"model": m, "fold": k, **metrics(g), "params": g["params"].iloc[0]}
+            for (m, k), g in preds.groupby(["model", "fold"])
+        ]
     )
     table = by_fold.groupby("model")[["mae", "rmse", "mae_alert", "bias"]].mean().sort_values("mae")
     by_season = pd.DataFrame(
@@ -117,14 +152,15 @@ def evaluate(daily_df: pd.DataFrame, models: dict | None = None, splits=None):
     return preds, by_fold, table, by_season
 
 
-def log_mlflow(by_fold: pd.DataFrame, models: dict) -> None:
+def log_mlflow(by_fold: pd.DataFrame) -> None:
     import mlflow
 
     mlflow.set_experiment("target_A")
     for name, rows in by_fold.groupby("model"):
         with mlflow.start_run(run_name=name):
-            if name in models:
-                mlflow.log_params(models[name]().get_params())
+            for r in rows.itertuples():
+                if r.params:
+                    mlflow.log_param(f"fold{r.fold}", r.params)
             for r in rows.itertuples():
                 for metric in ("mae", "rmse", "mae_alert", "bias"):
                     value = getattr(r, metric)
@@ -151,7 +187,7 @@ def _main() -> None:
     table.round(3).to_csv(out / "table_A.csv")
     by_season.round(3).to_csv(out / "season_A.csv", index=False)
     if not args.no_mlflow:
-        log_mlflow(by_fold, MODELS)
+        log_mlflow(by_fold)
 
     print(by_fold.round(3).to_string(index=False))
     print("\nAverage over folds:")

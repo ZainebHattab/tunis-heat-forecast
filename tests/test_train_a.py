@@ -23,6 +23,12 @@ def test_evaluate_shapes_and_alert_days():
     assert preds.groupby(["fold", "date"]).size().eq(3).all()  # same days for every model
 
 
+def test_default_ridge_chooses_alpha_and_beats_climatology():
+    _, by_fold, table, _ = evaluate(data())
+    assert by_fold.loc[by_fold["model"] == "ridge", "params"].str.contains("alpha").all()
+    assert table.loc["ridge", "mae"] < table.loc["climatology", "mae"]
+
+
 def test_persistence_predicts_the_previous_day():
     df = data()
     preds, *_ = evaluate(df, {})
