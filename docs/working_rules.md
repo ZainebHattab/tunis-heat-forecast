@@ -22,8 +22,8 @@ Agreed by Zaineb and Chaima. These rules apply for the whole project. After Day 
 13. **The Tasks sheet is updated before each sync** (status, actual hours). Blockers and decisions go in the Sync log.
 
 ## 4. Daily sync
-- **When:** every day at **[HH:MM] Tunis time**, fixed.
-- **Where:** [Google Meet / Discord / WhatsApp call].
+- **When:** every day at **21:00 Tunis time**, fixed.
+- **Where:**  WhatsApp call.
 - **Length:** 15 minutes maximum.
 - **Agenda:**
   1. Done since the last sync
@@ -33,3 +33,6 @@ Agreed by Zaineb and Chaima. These rules apply for the whole project. After Day 
   5. Decisions needed
 - **If one of us can't join:** post the same points in writing in the group chat by the sync time.
 - **After each sync:** whoever spoke last writes 2 lines of notes in the Sync log.
+
+6. **Every change goes through a PR.** The other person reviews and merges when available. Either of us may merge our own PR if the reviewer has not responded within 24 hours (same day for blocking PRs) and `pytest` passes. Mark it "self-merged, reviewer unavailable" in the PR and add a line to the Sync log. We do not push directly to `main` (by agreement; GitHub does not enforce it).
+7. **Review within 24 hours.** Every review checks for **data leakage**. A self-merged PR is reviewed by the other person afterwards, and problems found are fixed in a new PR.
