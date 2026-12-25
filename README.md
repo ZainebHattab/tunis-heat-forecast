@@ -43,6 +43,14 @@ pytest
 ## How to run
 > Filled in progressively as the project advances. Commands run from the repo root.
 
+### Everything on real data in one command (Chaima's part)
+```bash
+python -m src.run_chaima            # add --refresh to download the data again
+```
+Runs, in order: data pull, EDA (+ `reports/eda_findings_draft.md`), archive vs forecast gap, thresholds
+per fold, Target B baselines, Target B models (with the held-out 2026 check), the report sections
+(`docs/report/RP-04_chaima.md`, numbers filled from `reports/`), then `pytest`. Stops at the first failure.
+
 ### 1. Data (DU-01, DU-03)
 ```bash
 python -m src.data.fetch --city tunis --start 2017-01-01     # -> data/tunis_hourly.parquet, data/tunis_daily.parquet
@@ -61,7 +69,7 @@ python -m src.source_gap --days 30  # archive vs forecast API, reports/source_ga
 python -m src.threshold             # reports/thresholds_by_fold.csv (95th percentile of training Tmax, per fold)
 python -m src.baselines_b           # reports/baselines_b_by_fold.csv + table B averages
 ```
-Both use `walk_forward_splits()` from `src/splits.py` (DP-04) when it exists, else a provisional version (with a warning).
+Both use `walk_forward_splits()` from `src/splits.py` (DP-04): test years 2023 to 2025, 2026 kept aside for a final check.
 
 ### 4. Train
 - Target A: `python -m src.train_a` (baselines; models to come). Outputs: `reports/table_A.csv`,
@@ -73,7 +81,9 @@ Both use `walk_forward_splits()` from `src/splits.py` (DP-04) when it exists, el
   Trains logistic regression, random forest and LightGBM in walk-forward folds, picks the model and
   the alert cut-off on validation blocks, evaluates on the test folds next to the baselines, and saves
   `models/model_B.pkl` + `models/model_B_meta.json`. Outputs: `reports/table_B.csv`,
-  `reports/metrics_B_by_fold.csv`, `reports/model_selection_B.csv`, figures `*_B.png`.
+  `reports/metrics_B_by_fold.csv`, `reports/model_selection_B.csv`, `reports/holdout_B.csv` (final check on
+  2026, refit on 2017-2025), figures `*_B.png`. MLflow: experiment `target_B`, one run per model (same
+  convention as `target_A`). Report numbers: `python -m src.report_b`.
   Features come from `src/features.py` and folds from `src/splits.py`.
 - MLflow UI: `mlflow ui` then open http://127.0.0.1:5000
 

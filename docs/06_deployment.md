@@ -2,7 +2,7 @@
 
 ## Architecture (FastAPI, Docker, GitHub Actions, Streamlit)
 
-Diagram and description: `docs/report/RP-04_chaima_draft.md`, section 6.1.
+Diagram and description: `docs/report/RP-04_template.md` (rendered to `RP-04_chaima.md` by `python -m src.report_b`), section 6.1.
 
 ## Daily job
 
