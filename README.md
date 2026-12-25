@@ -49,7 +49,8 @@ python -m src.run_chaima            # add --refresh to download the data again
 ```
 Runs, in order: data pull, EDA (+ `reports/eda_findings_draft.md`), archive vs forecast gap, thresholds
 per fold, Target B baselines, Target B models (with the held-out 2026 check), the report sections
-(`docs/report/RP-04_chaima.md`, numbers filled from `reports/`), then `pytest`. Stops at the first failure.
+(`docs/report/RP-04_chaima.md`, numbers filled from `reports/`), `pytest`, then the EV-05 review of Target A
+(`reports/ev05_reproduction.md`: committed vs reproduced numbers, automated leakage checks, issues to open).
 
 ### 1. Data (DU-01, DU-03)
 ```bash

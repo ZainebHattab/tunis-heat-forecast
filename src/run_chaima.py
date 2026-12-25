@@ -6,7 +6,8 @@
 Steps: pull data (DU-01) -> EDA + findings draft (DU-04) -> archive vs forecast gap (DU-05)
 -> thresholds per fold (DP-05) -> Target B baselines (MD-03) -> Target B models, cut-off,
 saved model, evaluation, importance, held-out year (MD-07 to MD-11, EV-02, EV-04)
--> report sections filled with the numbers (RP-04) -> tests.
+-> report sections filled with the numbers (RP-04) -> tests -> reproduction of Target A and
+leakage checks on it (EV-05; problems are reported, they do not stop the run).
 Stops at the first failing step and says which one.
 """
 
@@ -20,13 +21,17 @@ from datetime import date, timedelta
 from pathlib import Path
 
 
-def step(name: str, args: list[str]) -> None:
+def step(name: str, args: list[str], must_pass: bool = True) -> bool:
     print(f"\n{'=' * 70}\n>>> {name}\n{'=' * 70}", flush=True)
     t0 = time.time()
     r = subprocess.run([sys.executable, *args])
     if r.returncode != 0:
-        sys.exit(f"\nFAILED at step: {name} (exit code {r.returncode}). Fix it and run again.")
+        if must_pass:
+            sys.exit(f"\nFAILED at step: {name} (exit code {r.returncode}). Fix it and run again.")
+        print(f"--- {name}: found problems (see above)", flush=True)
+        return False
     print(f"--- {name}: OK in {time.time() - t0:.0f}s", flush=True)
+    return True
 
 
 def main() -> None:
@@ -54,6 +59,9 @@ def main() -> None:
          ["-m", "src.train_b", *(["--no-mlflow"] if args.no_mlflow else [])])
     step("RP-04 fill the report sections", ["-m", "src.report_b"])
     step("Tests", ["-m", "pytest", "-q"])
+    ev05_ok = True
+    if Path("reports/table_A.csv").exists():
+        ev05_ok = step("EV-05 reproduce Target A and leakage checks", ["-m", "src.reproduce_a"], must_pass=False)
 
     print("""
 All steps passed. Now:
@@ -61,8 +69,11 @@ All steps passed. Now:
   2. Copy the D6 verdict printed above into docs/02_data_understanding.md and the Decisions sheet.
   3. Read docs/report/RP-04_chaima.md; fix the {{TODO ...}} lines it listed.
   4. Copy reports/table_B.csv into the Models & Metrics sheet (table B).
-  5. Commit docs/ and reports/*.csv (not data/, not mlruns/), then open the PR.
+  5. Read reports/ev05_reproduction.md, tick the manual checklist, open its issues on GitHub.
+  6. Commit docs/ and reports/*.csv (not data/, not mlruns/), then open the PR.
 """)
+    if not ev05_ok:
+        print("EV-05 found problems: open the issues listed in reports/ev05_reproduction.md.")
 
 
 if __name__ == "__main__":
