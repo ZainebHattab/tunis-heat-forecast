@@ -46,3 +46,29 @@ model** until the final models are committed on purpose
 
 ## Monitoring and failure handling
 ## How to run and reproduce
+
+## Dashboard hosting (DEP-09)
+
+Streamlit Community Cloud (free, public repo, sign in with GitHub).
+
+- The hosted app has no local store, so it reads `predictions.sqlite` from the `data` branch:
+  `from dashboard.live_store import load_predictions` (falls back to the local
+  `store/predictions.sqlite` when it exists). Wrap it in `st.cache_data(ttl=3600)`.
+  `rolling_errors()` gives our daily error and Open-Meteo's, with rolling means.
+- Steps once `dashboard/app.py` exists (DEP-06): share.streamlit.io -> Create app -> repo
+  `ZainebHattab/tunis-heat-forecast`, branch `main`, file `dashboard/app.py` -> Deploy.
+  Python 3.12; it installs `requirements.txt`.
+- Free apps sleep after a few days without visits; open the URL before the demo.
+
+## Model files expected by the API (DEP-05 / MD-10)
+
+`src/serving.py` loads each target when its files exist in `models/`; otherwise that target
+stays on the dummy persistence model. `GET /health` shows which versions are served.
+
+| Target | Files | Notes |
+|---|---|---|
+| A | `model_A.pkl`, `model_A_meta.json`, climatology file | The model predicts the **anomaly** of Tmax(d+1) from `make_features(df, climatology)` (with `tmax_anom_lag1`), as in `src/train_a.py`. Forecast = climatology(d+1) + anomaly. `climatology_path` in the metadata points to the file; `save_climatology(clim, "models/climatology_A.json")` writes it in the expected format (`.csv` with 365 values or a `.pkl` of the `Climatology` object also work). Set `model_version`, e.g. `"A:ridge"`. |
+| B | `model_B.pkl`, `model_B_meta.json` | Written by `python -m src.train_b`. |
+
+Tested in `tests/test_serving_model_a.py`: a Ridge model A built like `train_a.py` gives the
+same `/predict` value as computing it by hand for a known day, and the daily job stores its version.
