@@ -64,3 +64,17 @@ def test_run_experiment_end_to_end(tmp_path):
     assert meta["feature_columns"] == FEATURE_COLUMNS
     assert 0 < meta["decision_cutoff"] < 1
     assert check_saved_model(df, tmp_path / "models")
+
+
+def test_holdout_year_is_scored_with_the_real_splits(tmp_path):
+    from src.splits import walk_forward_splits
+
+    df = synthetic_daily("2017-01-01", "2026-09-30")
+    cands = [Candidate("logreg", "logreg_C1.0_balanced", {"C": 1.0, "class_weight": "balanced"})]
+    s = run_experiment(df, splits=list(walk_forward_splits(df)), candidates=cands,
+                       out_dir=tmp_path / "reports", models_dir=tmp_path / "models", use_mlflow=False)
+    h = s["holdout"]
+    assert h["holdout_start"] == "2026-01-01"
+    assert (tmp_path / "reports" / "holdout_B.csv").exists()
+    assert 0 <= h["f1"] <= 1 and h["alert_days"] > 0
+    assert s["provisional"] is False

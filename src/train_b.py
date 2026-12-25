@@ -277,6 +277,10 @@ def run_experiment(daily_df: pd.DataFrame, splits=None, candidates=None, out_dir
     imp.to_csv(out / "feature_importance_B.csv", index=False)
     _plot_importance(imp, fig_dir / "feature_importance_B.png", best_cand_name)
 
+    holdout = _evaluate_holdout(df, X_all, splits, best_cand, best_cut, val)
+    if holdout is not None:
+        pd.DataFrame([holdout]).to_csv(out / "holdout_B.csv", index=False)
+
     summary = {
         "provisional": feature_source != "src.features" or splits_source != "src.splits",
         "feature_source": feature_source,
@@ -287,6 +291,7 @@ def run_experiment(daily_df: pd.DataFrame, splits=None, candidates=None, out_dir
         "decision_cutoff": round(best_cut, 4),
         "cutoff_rule": cut_rule,
         "table_B": table_b.reset_index().to_dict(orient="records"),
+        "holdout": holdout,
     }
 
     if save_model:
@@ -294,7 +299,7 @@ def run_experiment(daily_df: pd.DataFrame, splits=None, candidates=None, out_dir
                                                    feature_source, splits_source, models_dir,
                                                    val, summary)
     if use_mlflow:
-        summary["mlflow_run_id"] = _log_mlflow(summary, per_fold, out)
+        summary["mlflow_run_id"] = _log_mlflow(summary, per_fold, out, candidates)
         if save_model:  # write the run id into the metadata
             meta_path = Path(models_dir) / "model_B_meta.json"
             meta = json.loads(meta_path.read_text())
@@ -308,6 +313,53 @@ def _has_module(name: str) -> bool:
     import importlib.util
 
     return importlib.util.find_spec(name) is not None
+
+
+# --------------------------------------------------------------------------------------
+# Final check on the held-out year (2026, kept aside by src/splits.py)
+# --------------------------------------------------------------------------------------
+def _evaluate_holdout(df, X_all, splits, cand, cutoff, val) -> dict | None:
+    """Fit the chosen model on every row up to the last test fold, score the rows after it.
+
+    Nothing about the model or the cut-off was chosen on these rows, so this is the cleanest
+    estimate we have. Returns None when there are no rows after the last test fold.
+    """
+    last_test = _as_positions(splits[-1][1], len(df))
+    end = df["date"].iloc[last_test].max()
+    tr = np.flatnonzero(df["date"] <= end)
+    ho = np.flatnonzero(df["date"] > end)
+    if len(ho) == 0:
+        return None
+    train = df.iloc[tr]
+    thr = compute_threshold(train)
+    y_tr = make_target_b(train, thr)
+    y_ho = make_target_b(df, thr).iloc[ho]
+    m_tr, m_ho = _labelled(X_all.iloc[tr], y_tr), _labelled(X_all.iloc[ho], y_ho)
+    if m_ho.sum() == 0:
+        return None
+    n_est = None
+    if cand.family == "lightgbm":
+        n_est = int(np.nanmedian(val[val["candidate"] == cand.name]["n_estimators"].astype(float)))
+    model = _fit(cand, X_all.iloc[tr][m_tr], y_tr[m_tr].astype(int).to_numpy(), n_estimators=n_est) \
+        if n_est else _fit(cand, X_all.iloc[tr][m_tr], y_tr[m_tr].astype(int).to_numpy())
+    p = _proba(model, X_all.iloc[ho][m_ho])
+    y = y_ho[m_ho].astype(int).to_numpy()
+    # persistence on the same days, for comparison
+    pers = (df["tmax"].iloc[ho][m_ho].to_numpy() >= thr).astype(float)
+    res = {
+        "model": cand.name,
+        "holdout_start": str(df["date"].iloc[ho].min().date()),
+        "holdout_end": str(df["date"].iloc[ho].max().date()),
+        "days": int(len(y)),
+        "threshold_c": round(thr, 2),
+        "cutoff": round(cutoff, 4),
+        **{k: (round(float(v), 4) if isinstance(v, (float, np.floating)) else v)
+           for k, v in metrics_at(y, p, cutoff).items()},
+        "persistence_f1": round(float(f1_score(y, pers >= 0.5, zero_division=0)), 4),
+    }
+    log.info("Holdout %s -> %s: %d alert days, F1 %.3f (persistence %.3f)", res["holdout_start"],
+             res["holdout_end"], res["alert_days"], res["f1"], res["persistence_f1"])
+    return res
 
 
 # --------------------------------------------------------------------------------------
@@ -385,28 +437,46 @@ def check_saved_model(daily_df: pd.DataFrame, models_dir="models") -> bool:
 # --------------------------------------------------------------------------------------
 # MLflow
 # --------------------------------------------------------------------------------------
-def _log_mlflow(summary, per_fold, out) -> str | None:
+def _log_mlflow(summary, per_fold, out, candidates) -> str | None:
+    """Same convention as src/train_a.py: experiment ``target_B``, one run per model, metrics
+    logged per fold (step = fold) plus ``mean_<metric>``. Reports and figures are attached to
+    the run of the chosen model, whose ID goes into model_B_meta.json."""
     try:
         import mlflow
     except ImportError:
         warnings.warn("mlflow not installed: skipping logging", stacklevel=2)
         return None
     mlflow.set_experiment("target_B")
-    with mlflow.start_run(run_name=summary["best_model"]) as run:
-        mlflow.set_tags({"target": "B", "provisional": str(summary["provisional"]),
-                         "feature_source": summary["feature_source"], "splits_source": summary["splits_source"]})
-        mlflow.log_params({"best_model": summary["best_model"], "decision_cutoff": summary["decision_cutoff"],
-                           "cutoff_rule": summary["cutoff_rule"], "min_precision": MIN_PRECISION})
-        for r in per_fold.itertuples():
+    params = {c.name: c.params for c in candidates}
+    best_run_id = None
+    for model_name, rows in per_fold.groupby("model"):
+        config = rows["config"].iloc[0]
+        with mlflow.start_run(run_name=model_name) as run:
+            mlflow.set_tags({"target": "B", "config": config, "feature_source": summary["feature_source"],
+                             "splits_source": summary["splits_source"]})
+            mlflow.log_params({"config": config, "cutoff": float(rows["cutoff"].iloc[0]),
+                               **{k: str(v) for k, v in params.get(config, {}).items()}})
+            for r in rows.itertuples():
+                for m in ("precision", "recall", "f1", "pr_auc"):
+                    v = getattr(r, m)
+                    if pd.notna(v):
+                        mlflow.log_metric(m, float(v), step=int(r.fold))
+                mlflow.log_metric("alert_days", float(r.alert_days), step=int(r.fold))
             for m in ("precision", "recall", "f1", "pr_auc"):
-                v = getattr(r, m)
-                if pd.notna(v):
-                    mlflow.log_metric(f"{r.model}_{m}", float(v), step=int(r.fold))
-        for f in ["metrics_B_by_fold.csv", "table_B.csv", "model_selection_B.csv"]:
-            mlflow.log_artifact(str(out / f))
-        for f in (out / "figures").glob("*_B.png"):
-            mlflow.log_artifact(str(f), artifact_path="figures")
-        return run.info.run_id
+                mlflow.log_metric(f"mean_{m}", float(rows[m].mean()))
+            if config == summary["best_model"]:
+                mlflow.set_tag("chosen", "true")
+                mlflow.log_params({"cutoff_rule": summary["cutoff_rule"], "min_precision": MIN_PRECISION})
+                if summary.get("holdout"):
+                    for m in ("precision", "recall", "f1", "pr_auc"):
+                        mlflow.log_metric(f"holdout_{m}", float(summary["holdout"][m]))
+                for f in ["metrics_B_by_fold.csv", "table_B.csv", "model_selection_B.csv", "holdout_B.csv"]:
+                    if (out / f).exists():
+                        mlflow.log_artifact(str(out / f))
+                for f in (out / "figures").glob("*_B.png"):
+                    mlflow.log_artifact(str(f), artifact_path="figures")
+                best_run_id = run.info.run_id
+    return best_run_id
 
 
 # --------------------------------------------------------------------------------------
@@ -519,6 +589,10 @@ def _main():
     s = run_experiment(df, out_dir=args.out, models_dir=args.models, use_mlflow=not args.no_mlflow)
     print(pd.DataFrame(s["table_B"]).to_string(index=False))
     print(f"\nBest model: {s['best_model']}, cut-off {s['decision_cutoff']} ({s['cutoff_rule']})")
+    if s.get("holdout"):
+        h = s["holdout"]
+        print(f"Held-out {h['holdout_start']} -> {h['holdout_end']}: {h['alert_days']} alert days, "
+              f"precision {h['precision']}, recall {h['recall']}, F1 {h['f1']} (persistence F1 {h['persistence_f1']})")
     print("Reload check:", "OK" if check_saved_model(df, args.models) else "FAILED")
     if s["provisional"]:
         print("\nPROVISIONAL results (temporary features and/or splits): do not report these numbers.")
