@@ -9,7 +9,7 @@ import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 
-from api.main import app, get_history_provider
+from api.main import app, get_history_provider, get_model
 from src import serving
 from src.data.synthetic import synthetic_daily
 
@@ -27,6 +27,8 @@ def unreachable(city, as_of):
 @pytest.fixture
 def client():
     app.dependency_overrides[get_history_provider] = lambda: fake_history
+    # pin the dummy model: these tests must not depend on a model_B.pkl present in models/
+    app.dependency_overrides[get_model] = lambda: serving.DummyPersistenceModel(alert_threshold_c=35.0)
     yield TestClient(app)
     app.dependency_overrides.clear()
 
@@ -74,6 +76,7 @@ def test_invalid_input_returns_422(client, payload):
 
 def test_data_source_down_returns_503():
     app.dependency_overrides[get_history_provider] = lambda: unreachable
+    app.dependency_overrides[get_model] = lambda: serving.DummyPersistenceModel()
     try:
         r = TestClient(app).post("/predict", json={"city": "tunis", "as_of_date": "2025-07-15"})
         assert r.status_code == 503

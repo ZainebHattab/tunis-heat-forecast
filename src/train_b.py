@@ -209,7 +209,8 @@ def run_experiment(daily_df: pd.DataFrame, splits=None, candidates=None, out_dir
         val_start = dtr.max() - np.timedelta64(INNER_VAL_DAYS - 1, "D")
         inner = dtr < val_start
         Xi, yi, Xv, yv = Xtr[inner], ytr[inner], Xtr[~inner], ytr[~inner]
-        fold_info.append({"fold": k, "threshold_c": round(thr, 2), "train_rows": int(len(ytr)),
+        fold_info.append({"fold": k, "test_year": int(test["date"].dt.year.iloc[0]),
+                          "threshold_c": round(thr, 2), "train_rows": int(len(ytr)),
                           "val_alert_days": int(yv.sum()), "test_alert_days": int(yte.sum())})
         log.info("Fold %d: threshold %.2f °C, %d alert days in validation, %d in test", k, thr, yv.sum(), yte.sum())
 

@@ -158,7 +158,36 @@ def run_eda(df: pd.DataFrame, out_dir: str | Path = "reports") -> dict:
         "quality_issues": {f"{r.check} [{r.column}]": r.count for r in q.itertuples() if r.count > 0},
     }
     (out / "eda_summary.json").write_text(json.dumps(summary, indent=2))
+    (out / "eda_findings_draft.md").write_text(findings_draft(summary), encoding="utf-8")
     return summary
+
+
+def findings_draft(s: dict) -> str:
+    """Five draft bullets for docs/02_data_understanding.md, built from eda_summary.json.
+
+    The numbers are exact; the wording is a draft to check against the figures.
+    """
+    issues = s["quality_issues"]
+    issue_txt = ("No missing values, duplicated dates, calendar gaps or days with n_hours != 24"
+                 if not issues else "; ".join(f"{k}: {v}" for k, v in issues.items()))
+    return "\n".join([
+        f"<!-- Draft from python -m src.eda ({s['first_date']} to {s['last_date']}, {s['n_days']} days). "
+        "Check each bullet against the figures before pasting. -->",
+        f"1. **Annual cycle.** Mean daily Tmax goes from {s['coldest_month_mean_tmax']} °C in the coldest month to "
+        f"{s['hottest_month_mean_tmax']} °C in the hottest (`annual_cycle.png`); the climatology (DP-01) "
+        "removes this cycle so the models learn the anomaly.",
+        f"2. **Trend.** A straight line through the annual means changes by {s['trend_c_per_year']:+.3f} °C per year "
+        "(`yearly_trend.png`). With under ten years this is not a climate trend, but it is a reason to train on an "
+        "expanding window and to watch the bias on the latest test year.",
+        f"3. **Tmax distribution and the alert threshold.** The 95th percentile of all days is "
+        f"{s['tmax_p95_all_days']} °C and {s['share_days_ge_p95_in_jun_sep']:.0%} of the days above it fall between "
+        "June and September (`tmax_distribution.png`): Target B is essentially a summer problem.",
+        f"4. **Data quality.** {issue_txt} (`quality_check.png`, `reports/data_quality.csv`).",
+        f"5. **Persistence and extremes.** Day-to-day anomalies are strongly linked (lag-1 autocorrelation "
+        f"{s['lag1_autocorr_tmax_anomaly']}), which is why persistence is a strong baseline. The hottest day in the "
+        f"data is {s['hottest_day']} at {s['hottest_day_tmax']} °C.",
+        "",
+    ])
 
 
 def _main():
